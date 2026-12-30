@@ -35,6 +35,9 @@
   <a href="https://youtube.com/shorts/6YAtcmN_-kU">
     <img src="https://img.shields.io/badge/YouTube-3D%20Simulation-red.svg?style=for-the-badge&logo=youtube&logoColor=white" height="28" alt="YouTube Shorts 3D Simulation">
   </a>
+  <a href="https://github.com/hemanth/awesome-pwa/commit/7d9116f">
+    <img src="https://img.shields.io/badge/Awesome--PWA-Listed-fc60a8?style=for-the-badge&logo=pwa&logoColor=white" height="28" alt="Listed in Awesome PWA">
+  </a>
   
 </p>
 
