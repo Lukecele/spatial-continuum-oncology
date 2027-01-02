@@ -5,6 +5,15 @@ biophysics:
   r_ox_um: 200.0
   theta_ic50: 0.352
 
+cri:
+  w_spatial: 0.47
+  w_genomic: 0.33
+  w_stromal: 0.20
+  cutoff_low: 0.30
+  cutoff_high: 0.65
+  lambda_pen: 34.1
+  r_vessel: 8.0
+
 multi_vessel_2d:
   grid_size: 25
   sor_omega: 1.5

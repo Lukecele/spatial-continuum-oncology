@@ -16,9 +16,11 @@ Design Philosophy:
 
 import os
 import csv
+import math
+import statistics
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from .cri_calc import calculate_cri
+from .cri_calc import bessel_k0_approx, calculate_cri
 
 # Biophysical constants derived from Bessel reaction-diffusion transport modeling
 # (Celebrano et al., Open Computational Suite DOI: 10.5281/zenodo.23623653)
@@ -43,6 +45,86 @@ SCIENTIFIC_ANCHORS = {
     "weights": {"w_spatial": 0.47, "w_genomic": 0.33, "w_stroma": 0.20},
     "clinical_protocol": "Post-ADAURA Osimertinib Cessation vs Consolidation Protocol",
 }
+
+
+def _is_anndata_like(obj: Any) -> bool:
+    """Return True if obj satisfies the scverse AnnData protocol (.obs, .uns, .obsm, .X)."""
+    return (
+        hasattr(obj, "obs")
+        and hasattr(obj, "uns")
+        and hasattr(obj, "obsm")
+        and hasattr(obj, "X")
+    )
+
+
+def _obs_columns(obs: Any) -> List[str]:
+    if hasattr(obs, "columns"):
+        return list(obs.columns)
+    if isinstance(obs, dict):
+        return list(obs.keys())
+    raise TypeError(f"Unsupported .obs container type: {type(obs)}")
+
+
+def _iter_obs_rows(obs: Any):
+    """Yield row mappings for either a pandas DataFrame or a pure-Python table/dict-of-lists."""
+    if hasattr(obs, "iterrows"):
+        for _, row in obs.iterrows():
+            yield row
+        return
+    if isinstance(obs, dict):
+        cols = list(obs.keys())
+        n = len(obs[cols[0]]) if cols else 0
+        for i in range(n):
+            yield {c: obs[c][i] for c in cols}
+        return
+    raise TypeError(f"Unsupported .obs container type: {type(obs)}")
+
+
+def _obs_length(target: Any) -> int:
+    if hasattr(target, "n_obs"):
+        return int(target.n_obs)
+    if hasattr(target.obs, "__len__"):
+        if isinstance(target.obs, dict):
+            first = next(iter(target.obs.values()), [])
+            return len(first)
+        return len(target.obs)
+    raise TypeError("Cannot determine observation count from AnnData-like object")
+
+
+def _extract_1d_values(col: Any) -> List[float]:
+    if hasattr(col, "toarray"):
+        col = col.toarray()
+    if hasattr(col, "tolist"):
+        vals = col.tolist()
+        if vals and isinstance(vals[0], list):
+            return [float(row[0]) for row in vals]
+        return [float(v) for v in vals]
+    return [float(v) for v in col]
+
+
+def _extract_bool_values(col: Any) -> List[bool]:
+    if hasattr(col, "tolist"):
+        return [bool(v) for v in col.tolist()]
+    return [bool(v) for v in col]
+
+
+def _extract_2d_coords(coords_obj: Any) -> List[Tuple[float, float]]:
+    if hasattr(coords_obj, "tolist"):
+        raw = coords_obj.tolist()
+    else:
+        raw = list(coords_obj)
+    return [(float(pt[0]), float(pt[1])) for pt in raw]
+
+
+def _try_import_numpy_and_scipy():
+    """Return (np, cKDTree, k0) if numpy+scipy are installed, else (None, None, None)."""
+    try:
+        import numpy as np
+        from scipy.spatial import cKDTree
+        from scipy.special import k0
+        return np, cKDTree, k0
+    except ImportError:
+        return None, None, None
 
 
 def _check_dependencies():
@@ -268,14 +350,12 @@ def annotate_anndata(
     Returns:
       anndata.AnnData: Annotated AnnData instance.
     """
-    anndata, pd, np = _check_dependencies()
-
-    if not isinstance(adata, anndata.AnnData):
-        raise TypeError(f"Expected anndata.AnnData instance, got {type(adata)}")
+    if not _is_anndata_like(adata):
+        raise TypeError(f"Expected anndata.AnnData (or AnnData-compatible) instance, got {type(adata)}")
 
     target = adata.copy() if copy else adata
 
-    obs_cols = {col.lower().strip(): col for col in target.obs.columns}
+    obs_cols = {col.lower().strip(): col for col in _obs_columns(target.obs)}
 
     def _resolve(key: str, aliases: List[str]) -> Optional[str]:
         k = key.lower().strip()
@@ -307,7 +387,7 @@ def annotate_anndata(
     actions = []
     action_shorts = []
 
-    for _, row in target.obs.iterrows():
+    for row in _iter_obs_rows(target.obs):
         p_val = row[resolved_pattern] if resolved_pattern else ""
         t_val = row[resolved_tp53] if resolved_tp53 else "wt"
         r_val = row[resolved_rb1] if resolved_rb1 else "wt"
@@ -344,7 +424,7 @@ def annotate_anndata(
     target.uns["spatial_continuum"].update({
         **SCIENTIFIC_ANCHORS,
         "bessel_transport_metrics": BESSEL_TRANSPORT_METRICS,
-        "anndata_adapter_version": "1.0.5",
+        "anndata_adapter_version": "1.0.7",
     })
 
     return target
@@ -358,28 +438,32 @@ def from_anndata(
     Extract annotated clinical observations and CRI resistance metrics from an scverse AnnData object.
 
     Parameters:
-      adata: An anndata.AnnData instance containing spatial_continuum annotations.
-      to_dataframe: If True, returns a pandas DataFrame; otherwise returns a list of dictionaries.
+      adata: An anndata.AnnData (or AnnData-compatible) instance containing spatial_continuum annotations.
+      to_dataframe: If True, returns a copy of adata.obs (DataFrame/table); otherwise returns a list of dicts.
 
     Returns:
-      pandas.DataFrame or List[Dict[str, Any]]: The extracted table of observations.
+      pandas.DataFrame (or table) or List[Dict[str, Any]]: The extracted table of observations.
     """
-    anndata, pd, np = _check_dependencies()
+    if not _is_anndata_like(adata):
+        raise TypeError(f"Expected anndata.AnnData (or AnnData-compatible) instance, got {type(adata)}")
 
-    if not isinstance(adata, anndata.AnnData):
-        raise TypeError(f"Expected anndata.AnnData instance, got {type(adata)}")
-
-    df = adata.obs.copy()
+    obs_copy = adata.obs.copy() if hasattr(adata.obs, "copy") else dict(adata.obs)
 
     # Append spatial coordinates if present in obsm
-    if "spatial" in adata.obsm and hasattr(adata.obsm["spatial"], "shape") and adata.obsm["spatial"].shape[1] >= 2:
+    if "spatial" in adata.obsm and adata.obsm["spatial"] is not None:
         coords = adata.obsm["spatial"]
-        df["spatial_x"] = coords[:, 0]
-        df["spatial_y"] = coords[:, 1]
+        if hasattr(coords, "shape") and len(coords.shape) >= 2 and coords.shape[1] >= 2:
+            obs_copy["spatial_x"] = coords[:, 0]
+            obs_copy["spatial_y"] = coords[:, 1]
+        elif isinstance(coords, (list, tuple)) and len(coords) > 0 and len(coords[0]) >= 2:
+            obs_copy["spatial_x"] = [float(pt[0]) for pt in coords]
+            obs_copy["spatial_y"] = [float(pt[1]) for pt in coords]
 
     if to_dataframe:
-        return df
-    return df.to_dict(orient="records")
+        return obs_copy
+    if hasattr(obs_copy, "to_dict"):
+        return obs_copy.to_dict(orient="records")
+    return [dict(row) for row in _iter_obs_rows(obs_copy)]
 
 
 def _check_scipy():
@@ -441,98 +525,132 @@ def compute_spatial_bessel_sanctuary(
     Returns:
       anndata.AnnData: Annotated spatial AnnData object.
     """
-    anndata, pd, np = _check_dependencies()
-    cKDTree, k0 = _check_scipy()
-
-    if not isinstance(adata, anndata.AnnData):
-        raise TypeError(f"Expected anndata.AnnData instance, got {type(adata)}")
+    if not _is_anndata_like(adata):
+        raise TypeError(f"Expected anndata.AnnData (or AnnData-compatible) instance, got {type(adata)}")
 
     target = adata.copy() if copy else adata
-    n_obs = target.n_obs
+    n_obs = _obs_length(target)
+    np, cKDTree, k0_scipy = _try_import_numpy_and_scipy()
+    obs_cols = _obs_columns(target.obs)
 
     # 1. Resolve 2D spatial coordinates
-    if spatial_key in target.obsm and hasattr(target.obsm[spatial_key], "shape") and target.obsm[spatial_key].shape[1] >= 2:
-        coords = np.asarray(target.obsm[spatial_key][:, :2], dtype=float)
-    elif "spatial_x" in target.obs and "spatial_y" in target.obs:
-        coords = target.obs[["spatial_x", "spatial_y"]].to_numpy(dtype=float)
-    elif "x" in target.obs and "y" in target.obs:
-        coords = target.obs[["x", "y"]].to_numpy(dtype=float)
+    coords_py: List[Tuple[float, float]]
+    if spatial_key in target.obsm and target.obsm[spatial_key] is not None:
+        raw_coords = target.obsm[spatial_key]
+        if hasattr(raw_coords, "shape") and len(raw_coords.shape) >= 2 and raw_coords.shape[1] >= 2:
+            coords_py = _extract_2d_coords(raw_coords[:, :2])
+        elif isinstance(raw_coords, (list, tuple)) and len(raw_coords) == n_obs and len(raw_coords[0]) >= 2:
+            coords_py = _extract_2d_coords(raw_coords)
+        else:
+            raise KeyError(f"Invalid coordinate matrix in target.obsm['{spatial_key}'].")
+    elif "spatial_x" in obs_cols and "spatial_y" in obs_cols:
+        xs = _extract_1d_values(target.obs["spatial_x"])
+        ys = _extract_1d_values(target.obs["spatial_y"])
+        coords_py = list(zip(xs, ys))
+    elif "x" in obs_cols and "y" in obs_cols:
+        xs = _extract_1d_values(target.obs["x"])
+        ys = _extract_1d_values(target.obs["y"])
+        coords_py = list(zip(xs, ys))
     else:
         raise KeyError(
             f"Spatial coordinates not found. Checked target.obsm['{spatial_key}'] "
             "and target.obs['spatial_x'/'spatial_y']."
         )
 
-    # Helper to extract gene expression array
-    def _get_expr(gene: str) -> Optional[np.ndarray]:
-        if gene in target.var_names:
-            idx = target.var_names.get_loc(gene)
-            col = target.X[:, idx]
-            if hasattr(col, "toarray"):
-                col = col.toarray()
-            return np.asarray(col).flatten()
-        if gene in target.obs:
-            return target.obs[gene].to_numpy(dtype=float)
-        # Case insensitive lookup in obs
-        for c in target.obs.columns:
+    # Helper to extract 1D gene expression values without requiring numpy/pandas
+    def _get_expr(gene: str) -> Optional[List[float]]:
+        var_names = getattr(target, "var_names", None)
+        if var_names is not None and gene in var_names:
+            if hasattr(var_names, "get_loc"):
+                idx = var_names.get_loc(gene)
+            else:
+                idx = list(var_names).index(gene)
+            X = target.X
+            if hasattr(X, "shape"):
+                return _extract_1d_values(X[:, idx])
+            return [float(row[idx]) for row in X]
+        if gene in obs_cols:
+            return _extract_1d_values(target.obs[gene])
+        for c in obs_cols:
             if c.lower() == gene.lower():
-                return target.obs[c].to_numpy(dtype=float)
+                return _extract_1d_values(target.obs[c])
         return None
 
     # 2. Resolve vessel mask
     if vessel_mask is not None:
-        is_vessel = np.asarray(vessel_mask, dtype=bool)
+        is_vessel = _extract_bool_values(vessel_mask)
     else:
         v_expr = _get_expr(vessel_gene)
         if v_expr is not None:
-            is_vessel = v_expr > vessel_threshold
-        elif "is_vessel" in target.obs:
-            is_vessel = target.obs["is_vessel"].to_numpy(dtype=bool)
-        elif "is_endo" in target.obs:
-            is_vessel = target.obs["is_endo"].to_numpy(dtype=bool)
+            is_vessel = [val > vessel_threshold for val in v_expr]
+        elif "is_vessel" in obs_cols:
+            is_vessel = _extract_bool_values(target.obs["is_vessel"])
+        elif "is_endo" in obs_cols:
+            is_vessel = _extract_bool_values(target.obs["is_endo"])
         else:
             raise ValueError(
                 f"Cannot identify vessel spots: '{vessel_gene}' not found in var_names or obs."
             )
 
-    if np.sum(is_vessel) == 0:
+    n_vessels = sum(1 for v in is_vessel if v)
+    if n_vessels == 0:
         raise ValueError("No vessel/capillary spots detected to compute diffusion distances.")
 
     # 3. Resolve tumor mask
     if tumor_mask is not None:
-        is_tumor = np.asarray(tumor_mask, dtype=bool) & ~is_vessel
+        t_raw = _extract_bool_values(tumor_mask)
+        is_tumor = [t and (not v) for t, v in zip(t_raw, is_vessel)]
     else:
         t_expr = _get_expr(tumor_gene)
         if t_expr is not None:
-            is_tumor = (t_expr > tumor_threshold) & ~is_vessel
-        elif "is_tumor" in target.obs:
-            is_tumor = target.obs["is_tumor"].to_numpy(dtype=bool) & ~is_vessel
+            is_tumor = [(val > tumor_threshold) and (not v) for val, v in zip(t_expr, is_vessel)]
+        elif "is_tumor" in obs_cols:
+            t_raw = _extract_bool_values(target.obs["is_tumor"])
+            is_tumor = [t and (not v) for t, v in zip(t_raw, is_vessel)]
         else:
-            # Default: all non-vessel spots considered part of the parenchymal mass
-            is_tumor = ~is_vessel
+            is_tumor = [not v for v in is_vessel]
 
-    # 4. KD-Tree distance calculation
-    vessel_coords = coords[is_vessel]
-    tree = cKDTree(vessel_coords)
-    dists_raw, _ = tree.query(coords)
-    dists_um = dists_raw * spot_pitch_um
+    # 4. Nearest-capillary distance & Modified Bessel K0 drug concentration
+    if np is not None and cKDTree is not None and k0_scipy is not None:
+        coords_arr = np.asarray(coords_py, dtype=float)
+        vessel_arr = np.asarray(is_vessel, dtype=bool)
+        tree = cKDTree(coords_arr[vessel_arr])
+        dists_raw, _ = tree.query(coords_arr)
+        dists_um_arr = dists_raw * spot_pitch_um
 
-    # 5. Modified Bessel K0 reaction-diffusion concentration ratio
-    k0_r0 = k0(r0_um / lambda_um)
-    bessel_ratio = np.ones(n_obs, dtype=float)
-    beyond_r0 = dists_um > r0_um
-    bessel_ratio[beyond_r0] = k0(dists_um[beyond_r0] / lambda_um) / k0_r0
-    bessel_ratio = np.clip(bessel_ratio, 0.0, 1.0)
+        k0_r0 = float(k0_scipy(r0_um / lambda_um))
+        bessel_arr = np.ones(n_obs, dtype=float)
+        beyond_r0 = dists_um_arr > r0_um
+        bessel_arr[beyond_r0] = k0_scipy(dists_um_arr[beyond_r0] / lambda_um) / k0_r0
+        bessel_arr = np.clip(bessel_arr, 0.0, 1.0)
 
-    # 6. Spot-by-spot sanctuary classification
-    classes = []
-    is_sanctuary = np.zeros(n_obs, dtype=bool)
+        dists_um_list = dists_um_arr.tolist()
+        bessel_list = bessel_arr.tolist()
+    else:
+        vessel_coords = [coords_py[i] for i in range(n_obs) if is_vessel[i]]
+        dists_um_list = []
+        for x, y in coords_py:
+            min_d = min(math.hypot(x - vx, y - vy) for vx, vy in vessel_coords)
+            dists_um_list.append(min_d * spot_pitch_um)
+
+        k0_r0 = bessel_k0_approx(r0_um / lambda_um)
+        bessel_list = []
+        for d in dists_um_list:
+            if d <= r0_um:
+                bessel_list.append(1.0)
+            else:
+                ratio = bessel_k0_approx(d / lambda_um) / k0_r0 if k0_r0 > 0 else 0.0
+                bessel_list.append(max(0.0, min(1.0, ratio)))
+
+    # 5. Spot-by-spot sanctuary classification
+    classes: List[str] = []
+    is_sanctuary: List[bool] = [False] * n_obs
 
     for i in range(n_obs):
         if is_vessel[i]:
             classes.append("Capillary (Endothelial)")
         elif is_tumor[i]:
-            d = dists_um[i]
+            d = dists_um_list[i]
             if d <= 100.0:
                 classes.append("Effective Penetration (<100 um)")
             elif d <= rcrit_um:
@@ -543,30 +661,41 @@ def compute_spatial_bessel_sanctuary(
         else:
             classes.append("Stroma / Normal Parenchyma")
 
-    # 7. Write to obs
-    target.obs["distance_to_nearest_capillary_um"] = dists_um
-    target.obs["bessel_drug_concentration_ratio"] = bessel_ratio
+    # 6. Write to obs
+    target.obs["distance_to_nearest_capillary_um"] = (
+        np.asarray(dists_um_list, dtype=float) if np is not None else dists_um_list
+    )
+    target.obs["bessel_drug_concentration_ratio"] = (
+        np.asarray(bessel_list, dtype=float) if np is not None else bessel_list
+    )
     target.obs["sanctuary_class"] = classes
-    target.obs["is_sanctuary_spot"] = is_sanctuary
+    target.obs["is_sanctuary_spot"] = (
+        np.asarray(is_sanctuary, dtype=bool) if np is not None else is_sanctuary
+    )
 
-    # 8. Compute tissue-level sanctuary burden
-    n_tumor = int(np.sum(is_tumor))
-    n_sanctuary = int(np.sum(is_sanctuary))
+    # 7. Compute tissue-level sanctuary burden
+    n_tumor = sum(1 for t in is_tumor if t)
+    n_sanctuary = sum(1 for s in is_sanctuary if s)
     sanctuary_fraction = round((n_sanctuary / max(n_tumor, 1)) * 100.0, 2)
 
-    tumor_dists = dists_um[is_tumor] if n_tumor > 0 else np.array([0.0])
+    tumor_dists = [dists_um_list[i] for i in range(n_obs) if is_tumor[i]]
+    if not tumor_dists:
+        tumor_dists = [0.0]
+
+    mean_dist = sum(tumor_dists) / float(len(tumor_dists))
+    median_dist = float(statistics.median(tumor_dists))
 
     if "spatial_continuum" not in target.uns:
         target.uns["spatial_continuum"] = {}
 
     target.uns["spatial_bessel_sanctuary"] = {
         "total_spots": n_obs,
-        "vessel_spots": int(np.sum(is_vessel)),
+        "vessel_spots": n_vessels,
         "tumor_spots": n_tumor,
         "sanctuary_spots": n_sanctuary,
         "sanctuary_fraction_pct": sanctuary_fraction,
-        "mean_tumor_vessel_distance_um": round(float(np.mean(tumor_dists)), 2),
-        "median_tumor_vessel_distance_um": round(float(np.median(tumor_dists)), 2),
+        "mean_tumor_vessel_distance_um": round(mean_dist, 2),
+        "median_tumor_vessel_distance_um": round(median_dist, 2),
         "lambda_penetration_depth_um": lambda_um,
         "r0_capillary_radius_um": r0_um,
         "rcrit_sanctuary_threshold_um": rcrit_um,

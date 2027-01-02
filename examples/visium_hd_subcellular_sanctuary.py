@@ -33,10 +33,10 @@ print("=" * 80)
 # -----------------------------------------------------------------------------
 # 1. Load Real Spatial Data
 # -----------------------------------------------------------------------------
-CACHE_NPZ = "../spatial-architecture-osimertinib/data/cache/clinical_pan_cancer_cache.npz"
+CACHE_NPZ = os.environ.get("SPATIAL_CACHE_NPZ", "")
 LOCAL_JSON = os.path.join(ROOT_DIR, "visium_data.json")
 
-if os.path.exists(CACHE_NPZ):
+if CACHE_NPZ and os.path.exists(CACHE_NPZ):
     print(f"[*] Loading intact lung adenocarcinoma tissue from primary cache: {CACHE_NPZ}")
     npz_data = np.load(CACHE_NPZ)
     coords = npz_data["lung_coords"]

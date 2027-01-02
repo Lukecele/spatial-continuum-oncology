@@ -39,26 +39,40 @@ PNG_PATH = os.path.join(OUT_DIR, "Supplementary_Figure1_VisiumHD_Spatial_Validat
 PDF_PATH = os.path.join(OUT_DIR, "Supplementary_Figure1_VisiumHD_Spatial_Validation.pdf")
 
 # -----------------------------------------------------------------------------
-# Data Loading: Real 10x Visium NSCLC & GSE301973 Patient Cohort
+# Data Loading: Real 10x Visium NSCLC (optional external NPZ or repo-local JSON)
 # -----------------------------------------------------------------------------
-DATA_NPZ = "../spatial-architecture-osimertinib/data/cache/clinical_pan_cancer_cache.npz"
-npz_data = np.load(DATA_NPZ)
-lung_coords = npz_data['lung_coords']
-epcam = npz_data['lung_gene_EPCAM']
-pecam = npz_data['lung_gene_PECAM1']
-col1a1 = npz_data['lung_gene_COL1A1']
+DATA_NPZ = os.environ.get("SPATIAL_CACHE_NPZ", "")
+LOCAL_JSON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "visium_data.json")
+if DATA_NPZ and os.path.exists(DATA_NPZ):
+    npz_data = np.load(DATA_NPZ)
+    lung_coords = npz_data['lung_coords']
+    epcam = npz_data['lung_gene_EPCAM']
+    pecam = npz_data['lung_gene_PECAM1']
+    col1a1 = npz_data['lung_gene_COL1A1']
 
-# Spot classification
-is_endo = (pecam > 1.2) & (pecam > epcam)
-is_tumor = (epcam > 1.4) & ~is_endo
-is_stroma = (col1a1 > 3.0) & ~is_tumor & ~is_endo
-other = ~is_tumor & ~is_endo & ~is_stroma
-
-# Calculate distance of each tumor spot to nearest capillary
-endo_tree = cKDTree(lung_coords[is_endo])
-tumor_coords = lung_coords[is_tumor]
-dists_px, _ = endo_tree.query(tumor_coords)
-dists_um = dists_px / 3.66  # 366 px = 100 um spot pitch
+    is_endo = (pecam > 1.2) & (pecam > epcam)
+    is_tumor = (epcam > 1.4) & ~is_endo
+    is_stroma = (col1a1 > 3.0) & ~is_tumor & ~is_endo
+    other = ~is_tumor & ~is_endo & ~is_stroma
+    endo_tree = cKDTree(lung_coords[is_endo])
+    tumor_coords = lung_coords[is_tumor]
+    dists_px, _ = endo_tree.query(tumor_coords)
+    dists_um = dists_px / 3.66  # 366 px = 100 um spot pitch
+elif os.path.exists(LOCAL_JSON):
+    import json as _json
+    arr = np.asarray(_json.loads(open(LOCAL_JSON, encoding="utf-8").read()), dtype=float)
+    lung_coords = arr[:, :2]
+    types = arr[:, 2].astype(int)
+    is_endo = types == 1
+    is_tumor = (types >= 2) & (types <= 4)
+    is_stroma = types == 0
+    other = ~(is_endo | is_tumor | is_stroma)
+    tumor_coords = lung_coords[is_tumor]
+    dists_um = arr[is_tumor, 3]
+else:
+    raise FileNotFoundError(
+        "Provide SPATIAL_CACHE_NPZ or ensure repo-local visium_data.json is present."
+    )
 
 # Sanctuary classification for tumor spots (r_crit = 165.9 um)
 is_effective = dists_um <= 100.0

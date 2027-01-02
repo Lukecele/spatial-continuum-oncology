@@ -137,24 +137,205 @@ class SanctuaryPINNSurrogate:
         c_hat, _, _, _, _ = self._forward_raw(r_um, lam_um)
         return float(c_hat)
 
+    def _pde_forward(self, r_um: float, lam_um: float) -> Tuple[
+        float, float, float, float, float, float, float, float, float,
+        float, float, float, float, float, float, float, float, float,
+        float, float, List[float], List[float], List[float],
+    ]:
+        """Exact analytical cylindrical Helmholtz PDE residual forward pass with cached intermediates.
+
+        Evaluates:
+            R(r, lam) = d^2 C / dr^2 + (1 / r) * (dC / dr) - (1 / lam^2) * C
+        using exact symbolic spatial derivatives of the boundary-enforced ansatz C = exp(-g * rho(u)).
+        """
+        r = max(float(r_um), self.r0_um + 1e-6)
+        lam = max(float(lam_um), 1.0)
+        log_ratio = math.log(self.r_max_um / self.r0_um)
+        rn = math.log(r / self.r0_um) / log_ratio
+        ln = (lam - self.lam_min_um) / max(self.lam_max_um - self.lam_min_um, 1.0)
+
+        rn_r = 1.0 / (r * log_ratio)
+        rn_rr = -1.0 / (r * r * log_ratio)
+
+        g = ((r - self.r0_um) / lam) + 0.35 * math.log(r / self.r0_um)
+        g_r = (1.0 / lam) + (0.35 / r)
+        g_rr = -0.35 / (r * r)
+
+        t_vec: List[float] = []
+        s2_vec: List[float] = []
+        sp_vec: List[float] = []
+        u = self.b2
+        u_rn = 0.0
+        u_rnrn = 0.0
+        for j in range(self.hidden_dim):
+            w10 = self.w1[j][0]
+            w11 = self.w1[j][1]
+            w2j = self.w2[j]
+            z = w10 * rn + w11 * ln + self.b1[j]
+            t = math.tanh(z)
+            s2 = 1.0 - t * t
+            sp = -2.0 * t * s2
+            t_vec.append(t)
+            s2_vec.append(s2)
+            sp_vec.append(sp)
+            u += w2j * t
+            u_rn += w2j * w10 * s2
+            u_rnrn += w2j * (w10 * w10) * sp
+
+        u_r = u_rn * rn_r
+        u_rr = u_rnrn * (rn_r * rn_r) + u_rn * rn_rr
+
+        clamped = max(-15.0, min(15.0, u))
+        sig = 1.0 / (1.0 + math.exp(-clamped))
+        mask = 1.0 if (-15.0 < u < 15.0) else 0.0
+        sig1 = mask * sig * (1.0 - sig)
+        sig2 = mask * sig1 * (1.0 - 2.0 * sig)
+        sig3 = mask * sig1 * (1.0 - 6.0 * sig + 6.0 * sig * sig)
+
+        rho = 0.15 + 3.5 * sig
+        rho_u = 3.5 * sig1
+        rho_uu = 3.5 * sig2
+        rho_uuu = 3.5 * sig3
+
+        rho_r = rho_u * u_r
+        rho_rr = rho_uu * (u_r * u_r) + rho_u * u_rr
+
+        phi = g * rho
+        phi_r = g_r * rho + g * rho_r
+        phi_rr = g_rr * rho + 2.0 * g_r * rho_r + g * rho_rr
+
+        c = math.exp(-phi)
+        a_term = (phi_r * phi_r) - phi_rr - (phi_r / r) - (1.0 / (lam * lam))
+        res = c * a_term
+
+        return (
+            res, r, rn, ln, rn_r, rn_rr, g, g_r, g_rr,
+            u_r, u_rr, rho_u, rho_uu, rho_uuu, phi_r, c,
+            t_vec, s2_vec, sp_vec,
+        )
+
     def pde_residual(self, r_um: float, lam_um: float, eps: float = 2.0) -> float:
-        """Evaluate cylindrical Helmholtz PDE residual: C'' + (1/r)C' - (1/lam^2)C."""
-        r = max(float(r_um), self.r0_um + eps + 1.0)
-        c_m = self.predict(r - eps, lam_um)
-        c_0 = self.predict(r, lam_um)
-        c_p = self.predict(r + eps, lam_um)
-        d1 = (c_p - c_m) / (2.0 * eps)
-        d2 = (c_p - 2.0 * c_0 + c_m) / (eps * eps)
-        return d2 + (d1 / r) - (c_0 / (lam_um * lam_um))
+        """Evaluate exact analytical cylindrical Helmholtz PDE residual: C'' + (1/r)C' - (1/lam^2)C.
+
+        Note: `eps` is retained for signature backwards compatibility; spatial derivatives are
+        computed analytically with zero finite-difference truncation error.
+        """
+        _ = eps
+        return float(self._pde_forward(r_um, lam_um)[0])
+
+    def compute_loss_and_grads(
+        self,
+        train_pts: Sequence[Tuple[float, float, float]],
+        colloc_pts: Sequence[Tuple[float, float]],
+        pde_weight: float = 5e6,
+    ) -> Tuple[float, float, float, List[List[float]], List[float], List[float], float]:
+        """Compute L_total = L_data + pde_weight * L_pde and exact analytical gradients wrt (w1, b1, w2, b2).
+
+        Returns:
+            (total_loss, data_loss, pde_loss, g_w1, g_b1, g_w2, g_b2)
+        """
+        g_w1 = [[0.0, 0.0] for _ in range(self.hidden_dim)]
+        g_b1 = [0.0 for _ in range(self.hidden_dim)]
+        g_w2 = [0.0 for _ in range(self.hidden_dim)]
+        g_b2 = 0.0
+
+        data_loss = 0.0
+        n_pts = len(train_pts)
+        if n_pts > 0:
+            inv_n = 1.0 / float(n_pts)
+            for r_um, lam_um, y_true in train_pts:
+                rn, ln = self._normalize(r_um, lam_um)
+                c_hat, h, sig, geom_basis, raw_out = self._forward_raw(r_um, lam_um)
+                err = c_hat - y_true
+                data_loss += err * err
+
+                mask = 1.0 if (-15.0 < raw_out < 15.0) else 0.0
+                # Exact analytical derivative: dL_data/d(raw_out)
+                d_raw = (2.0 * inv_n) * err * c_hat * (-geom_basis) * 3.5 * mask * sig * (1.0 - sig)
+                g_b2 += d_raw
+                for j in range(self.hidden_dim):
+                    g_w2[j] += d_raw * h[j]
+                    dh = d_raw * self.w2[j] * (1.0 - h[j] * h[j])
+                    g_b1[j] += dh
+                    g_w1[j][0] += dh * rn
+                    g_w1[j][1] += dh * ln
+            data_loss *= inv_n
+
+        pde_loss = 0.0
+        n_colloc = len(colloc_pts)
+        if n_colloc > 0:
+            inv_m = 1.0 / float(n_colloc)
+            for rc, lc in colloc_pts:
+                (
+                    res, r, rn, ln, rn_r, rn_rr, g, g_r, g_rr,
+                    u_r, u_rr, rho_u, rho_uu, rho_uuu, phi_r, c,
+                    t_vec, s2_vec, sp_vec,
+                ) = self._pde_forward(rc, lc)
+                pde_loss += res * res
+
+                if pde_weight != 0.0:
+                    d_res = pde_weight * (2.0 * inv_m) * res
+
+                    # Backprop through R = c * (phi_r^2 - phi_rr - phi_r/r - 1/lam^2), c = exp(-phi)
+                    d_phi = -d_res * res
+                    d_phi_r = d_res * c * (2.0 * phi_r - (1.0 / r))
+                    d_phi_rr = -d_res * c
+
+                    # Backprop through phi = g * rho and its r-derivatives
+                    d_rho = d_phi * g + d_phi_r * g_r + d_phi_rr * g_rr
+                    d_rho_r = d_phi_r * g + d_phi_rr * (2.0 * g_r)
+                    d_rho_rr = d_phi_rr * g
+
+                    # Backprop through rho(u), rho_r(u, u_r), rho_rr(u, u_r, u_rr)
+                    d_u = (
+                        d_rho * rho_u
+                        + d_rho_r * (rho_uu * u_r)
+                        + d_rho_rr * (rho_uuu * u_r * u_r + rho_uu * u_rr)
+                    )
+                    d_u_r = d_rho_r * rho_u + d_rho_rr * (2.0 * rho_uu * u_r)
+                    d_u_rr = d_rho_rr * rho_u
+
+                    # Backprop through u_r = u_rn * rn_r, u_rr = u_rnrn * rn_r^2 + u_rn * rn_rr
+                    d_u_rn = d_u_r * rn_r + d_u_rr * rn_rr
+                    d_u_rnrn = d_u_rr * (rn_r * rn_r)
+
+                    # Backprop through 2-layer Tanh MLP (including product-rule terms wrt w1[j][0])
+                    g_b2 += d_u
+                    for j in range(self.hidden_dim):
+                        w10 = self.w1[j][0]
+                        w2j = self.w2[j]
+                        t = t_vec[j]
+                        s2 = s2_vec[j]
+                        sp = sp_vec[j]
+                        spp = -2.0 * s2 * (1.0 - 3.0 * t * t)
+
+                        g_w2[j] += d_u * t + d_u_rn * (w10 * s2) + d_u_rnrn * (w10 * w10 * sp)
+
+                        d_z = (
+                            d_u * (w2j * s2)
+                            + d_u_rn * (w2j * w10 * sp)
+                            + d_u_rnrn * (w2j * w10 * w10 * spp)
+                        )
+                        g_b1[j] += d_z
+                        g_w1[j][0] += (
+                            d_z * rn
+                            + d_u_rn * (w2j * s2)
+                            + d_u_rnrn * (2.0 * w2j * w10 * sp)
+                        )
+                        g_w1[j][1] += d_z * ln
+            pde_loss *= inv_m
+
+        total_loss = data_loss + pde_weight * pde_loss
+        return total_loss, data_loss, pde_loss, g_w1, g_b1, g_w2, g_b2
 
     def fit(
         self,
         epochs: int = 140,
         lr: float = 0.03,
-        pde_weight: float = 2e4,
+        pde_weight: float = 5e6,
         seed: int = 42,
     ) -> PINNTrainingSummary:
-        """Train the PINN surrogate with exact analytical data gradients + PDE residual penalty."""
+        """Train the PINN surrogate with exact analytical data + cylindrical Helmholtz PDE gradients."""
         rng = random.Random(seed)
         train_pts: List[Tuple[float, float, float]] = []
         for lam in (200.0, 350.0, 500.0, 624.0, 750.0, 880.0):
@@ -181,36 +362,10 @@ class SanctuaryPINNSurrogate:
         final_loss = 0.0
 
         for ep in range(1, epochs + 1):
-            g_w1 = [[0.0, 0.0] for _ in range(self.hidden_dim)]
-            g_b1 = [0.0 for _ in range(self.hidden_dim)]
-            g_w2 = [0.0 for _ in range(self.hidden_dim)]
-            g_b2 = 0.0
-
-            data_loss = 0.0
-            n_pts = float(len(train_pts))
-            for r_um, lam_um, y_true in train_pts:
-                rn, ln = self._normalize(r_um, lam_um)
-                c_hat, h, sig, dr_scaled, _ = self._forward_raw(r_um, lam_um)
-                err = c_hat - y_true
-                data_loss += err * err
-
-                # Exact analytical derivative: dL/d(raw_out) = (2/N) * err * c_hat * (-geom_basis) * 3.5 * sig * (1 - sig)
-                d_raw = (2.0 / n_pts) * err * c_hat * (-dr_scaled) * 3.5 * sig * (1.0 - sig)
-                g_b2 += d_raw
-                for j in range(self.hidden_dim):
-                    g_w2[j] += d_raw * h[j]
-                    dh = d_raw * self.w2[j] * (1.0 - h[j] * h[j])
-                    g_b1[j] += dh
-                    g_w1[j][0] += dh * rn
-                    g_w1[j][1] += dh * ln
-
-            # Lightweight physics residual audit
-            pde_res_sq = 0.0
             colloc = [(rng.uniform(40.0, 500.0), rng.uniform(250.0, 800.0)) for _ in range(6)]
-            for rc, lc in colloc:
-                res = self.pde_residual(rc, lc)
-                pde_res_sq += res * res
-            total_loss = (data_loss / n_pts) + pde_weight * (pde_res_sq / len(colloc))
+            total_loss, _, _, g_w1, g_b1, g_w2, g_b2 = self.compute_loss_and_grads(
+                train_pts, colloc, pde_weight=pde_weight
+            )
             if ep == 1:
                 initial_loss = total_loss
             final_loss = total_loss

@@ -8,6 +8,12 @@ __version__ = "1.0.7"
 __author__ = "Luca Celebrano"
 __email__ = "luca.celebrano1@gmail.com"
 
+from .config import (
+    DEFAULT_CONFIG_PATH,
+    default_config_path,
+    load_config,
+    parse_simple_yaml,
+)
 from .cri_calc import calculate_cri
 from .audit import K0_integral, run_deep_audit
 from .anndata_adapter import (
@@ -29,9 +35,14 @@ from .multi_vessel_2d import (
     MultiVessel2DResult,
     SanctuaryPINNEnsemble,
     solve_2d_multivessel_sanctuary,
+    solve_2d_multivessel_sanctuary_from_config,
 )
 
 __all__ = [
+    "DEFAULT_CONFIG_PATH",
+    "default_config_path",
+    "load_config",
+    "parse_simple_yaml",
     "calculate_cri",
     "K0_integral",
     "run_deep_audit",
@@ -49,5 +60,6 @@ __all__ = [
     "exact_radial_drug_profile",
     "infer_penetration_length_mle",
     "solve_2d_multivessel_sanctuary",
+    "solve_2d_multivessel_sanctuary_from_config",
     "__version__",
 ]

@@ -15,7 +15,9 @@ import csv
 import math
 import os
 import sys
-from typing import Dict, Iterable, Optional, Sequence, TextIO, Tuple
+from typing import Any, Dict, Iterable, Optional, Sequence, TextIO, Tuple
+
+from .config import load_config
 
 
 def bessel_k0_approx(x: float) -> float:
@@ -325,50 +327,100 @@ def print_single_report(res: Dict[str, object], args: argparse.Namespace) -> Non
     print("  Disclaimer: For research and computational exploration only.")
     print("  Downstream survival modeling (e.g. Kaplan-Meier / Cox) should be")
     print("  performed on cohort datasets using Galaxy survival packages.")
-    print("------------------------------------------------------------------------")
-    print("  Repository: https://github.com/Lukecele/spatial-continuum-oncology")
-    print("  👉 https://github.com/Lukecele/spatial-continuum-oncology")
     print("========================================================================")
 
 
-def main() -> None:
-    banner = (
-        "\x1b[1;36m┌────────────────────────────────────────────────────────────────────────┐\n"
-        "│ \x1b[1;32m🔬 The Spatial-Genomic Oncology Continuum — CRI Solver v1.0.5          \x1b[1;36m│\n"
-        "│                                                                        │\n"
-        "│ \x1b[1;33m⭐ If this in silico biophysical solver supports your research:         \x1b[1;36m│\n"
-        "│ 👉 \x1b[1;34mhttps://github.com/Lukecele/spatial-continuum-oncology\x1b[1;36m              │\n"
-        "└────────────────────────────────────────────────────────────────────────┘\x1b[0m\n"
-    )
-    if sys.stdout.isatty():
-        sys.stdout.write(banner)
-        sys.stdout.flush()
+_CRI_DEFAULTS: Dict[str, float] = {
+    "w_spatial": 0.47,
+    "w_genomic": 0.33,
+    "w_stromal": 0.20,
+    "cutoff_low": 0.30,
+    "cutoff_high": 0.65,
+    "lambda_pen": 34.1,
+    "r_vessel": 8.0,
+}
 
+
+def resolve_cri_params(
+    cli_overrides: Optional[Dict[str, Optional[float]]] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, float]:
+    """Resolve CRI parameters with strict precedence: CLI flags > YAML config > built-in defaults."""
+    resolved = dict(_CRI_DEFAULTS)
+    if config:
+        bio_cfg = config.get("biophysics") if isinstance(config.get("biophysics"), dict) else {}
+        cri_cfg = config.get("cri") if isinstance(config.get("cri"), dict) else {}
+
+        # Allow biophysics section keys as fallbacks when a custom config only specifies `biophysics`
+        if "lambda_um" in bio_cfg and "lambda_pen" not in cri_cfg:
+            resolved["lambda_pen"] = float(bio_cfg["lambda_um"])
+        if "r_vessel_um" in bio_cfg and "r_vessel" not in cri_cfg:
+            resolved["r_vessel"] = float(bio_cfg["r_vessel_um"])
+
+        for key in _CRI_DEFAULTS:
+            if key in cri_cfg and cri_cfg[key] is not None:
+                resolved[key] = float(cri_cfg[key])
+
+    if cli_overrides:
+        for key, val in cli_overrides.items():
+            if val is not None and key in resolved:
+                resolved[key] = float(val)
+
+    return resolved
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Biophysical Composite Resistance Index and Reaction-Diffusion Solver (RUO)."
+    )
+    parser.add_argument(
+        "--config",
+        type=str,
+        default=None,
+        help="Path to YAML configuration file (e.g., configs/default.yaml). CLI flags override config values.",
     )
     parser.add_argument("--pattern", type=str, default="solid", help="Histologic growth pattern")
     parser.add_argument("--tp53", type=str, default="wt", help="TP53 status (wt, mutated)")
     parser.add_argument("--rb1", type=str, default="wt", help="RB1 status (wt, mutated)")
     parser.add_argument("--stroma", type=str, default="moderate", help="Stromal density (low, moderate, dense)")
 
-    # Customizable weights & cutoffs
-    parser.add_argument("--w-spatial", type=float, default=0.47, help="Weight for spatial decoupling (default: 0.47)")
-    parser.add_argument("--w-genomic", type=float, default=0.33, help="Weight for genomic co-mutations (default: 0.33)")
-    parser.add_argument("--w-stromal", type=float, default=0.20, help="Weight for stromal desmoplasia (default: 0.20)")
-    parser.add_argument("--cutoff-low", type=float, default=0.30, help="Tier 1 upper threshold (default: 0.30)")
-    parser.add_argument("--cutoff-high", type=float, default=0.65, help="Tier 3 lower threshold (default: 0.65)")
+    # Customizable weights & cutoffs (default None so explicit CLI flags override --config)
+    parser.add_argument("--w-spatial", type=float, default=None, help="Weight for spatial decoupling (default: 0.47)")
+    parser.add_argument("--w-genomic", type=float, default=None, help="Weight for genomic co-mutations (default: 0.33)")
+    parser.add_argument("--w-stromal", type=float, default=None, help="Weight for stromal desmoplasia (default: 0.20)")
+    parser.add_argument("--cutoff-low", type=float, default=None, help="Tier 1 upper threshold (default: 0.30)")
+    parser.add_argument("--cutoff-high", type=float, default=None, help="Tier 3 lower threshold (default: 0.65)")
 
     # Biophysical parameters
-    parser.add_argument("--lambda-pen", type=float, default=34.1, help="Penetration distance lambda in um (default: 34.1)")
-    parser.add_argument("--r-vessel", type=float, default=8.0, help="Microvessel radius in um (default: 8.0)")
+    parser.add_argument("--lambda-pen", type=float, default=None, help="Penetration distance lambda in um (default: 34.1)")
+    parser.add_argument("--r-vessel", type=float, default=None, help="Microvessel radius in um (default: 8.0)")
 
     # Batch mode
     parser.add_argument("--batch", type=str, help="Input cohort TSV/CSV file path")
     parser.add_argument("--out", type=str, help="Output annotated cohort TSV file path")
     parser.add_argument("--delimiter", type=str, help="Field delimiter (comma, tab)")
+    return parser
 
-    args = parser.parse_args()
+
+def main(argv: Optional[Sequence[str]] = None) -> None:
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+
+    cfg = load_config(args.config) if args.config else None
+    params = resolve_cri_params(
+        cli_overrides={
+            "w_spatial": args.w_spatial,
+            "w_genomic": args.w_genomic,
+            "w_stromal": args.w_stromal,
+            "cutoff_low": args.cutoff_low,
+            "cutoff_high": args.cutoff_high,
+            "lambda_pen": args.lambda_pen,
+            "r_vessel": args.r_vessel,
+        },
+        config=cfg,
+    )
+    for k, v in params.items():
+        setattr(args, k, v)
 
     if args.batch:
         process_batch(

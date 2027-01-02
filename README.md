@@ -116,8 +116,6 @@ cri-calc --batch examples/patient_cohort_demo.tsv --out annotated_cohort.tsv
     |------------------------ 0 to 165.9 um ----------------|--- 165.9 um to 200.0 um (31.3% Vol) ---|---- r > 200 um ----|
 ```
 
-> ⭐️ **Support Open-Science Oncology**: If you find this mathematical framework, biophysical model, or web simulator useful, please consider giving the repository a star on GitHub — it directly aids community discovery and open-science adoption!
-
 ---
 
 ## 🔬 Core Biophysical Equations

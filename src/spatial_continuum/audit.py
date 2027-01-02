@@ -11,9 +11,13 @@ Verifies:
 5. Strict sample cohort disambiguation and degrees of freedom.
 """
 
+import argparse
 import math
 import json
 import sys
+from typing import Any, Dict, Optional, Sequence
+
+from .config import load_config
 
 def K0_integral(x, n_steps=2000):
     r"""
@@ -54,8 +58,13 @@ def bisection_root(func, low, high, tol=1e-7, max_iter=100):
             f_low = f_mid
     return 0.5 * (low + high)
 
-def run_deep_audit():
+def run_deep_audit(
+    config_path: Optional[str] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     audit = {}
+    cfg = config if config is not None else (load_config(config_path) if config_path else {})
+    bio = cfg.get("biophysics", {}) if isinstance(cfg, dict) else {}
 
     # -------------------------------------------------------------
     # 1. DIMENSIONAL AUDIT OF TRANSPORT & STOKES-EINSTEIN PHYSICS
@@ -82,7 +91,7 @@ def run_deep_audit():
     Deff_um2_s = D0_um2_s * (eps / (tau ** 2))
 
     # Elimination / Uptake rate constant k
-    lambda_target = 627.6 # um
+    lambda_target = float(bio.get("lambda_um", 627.6)) # um
     k_s = Deff_um2_s / (lambda_target ** 2) # 1 / s
     k_h = k_s * 3600.0 # 1 / h
     t_half_uptake_h = math.log(2) / k_h
@@ -103,8 +112,8 @@ def run_deep_audit():
     # -------------------------------------------------------------
     # 2. NUMERICAL EXACTNESS OF BESSEL K0 ROOTS (SANCTUARY BOUNDARY)
     # -------------------------------------------------------------
-    r0 = 10.0 # capillary radius in um
-    theta = 0.35 # Osimertinib efficacy threshold
+    r0 = float(bio.get("r_vessel_um", 10.0)) # capillary radius in um
+    theta = float(bio.get("theta_ic50", 0.35)) # Osimertinib efficacy threshold
     K0_r0 = K0_integral(r0 / lambda_target)
 
     def f_root(r):
@@ -113,7 +122,7 @@ def run_deep_audit():
     rc = bisection_root(f_root, r0, 1000.0)
     actual_ratio = K0_integral(rc / lambda_target) / K0_r0
 
-    r_ox = 200.0 # oxygen limit
+    r_ox = float(bio.get("r_ox_um", 200.0)) # oxygen limit
     delta_r = r_ox - rc
     sanctuary_linear_cord_pct = (delta_r / (r_ox - r0)) * 100.0
     sanctuary_volume_cord_pct = ((r_ox**2 - rc**2) / (r_ox**2 - r0**2)) * 100.0
@@ -237,11 +246,19 @@ def run_deep_audit():
 
     return audit
 
-def main():
-    print("⭐ The Spatial-Genomic Oncology Continuum | Star on GitHub: https://github.com/Lukecele/spatial-continuum-oncology\n", file=sys.stderr)
-    res = run_deep_audit()
+def main(argv: Optional[Sequence[str]] = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Deep Mathematical, Dimensional & Statistical Audit Suite (pure stdlib)."
+    )
+    parser.add_argument(
+        "--config",
+        type=str,
+        default=None,
+        help="Optional YAML configuration file (e.g., configs/default.yaml).",
+    )
+    args = parser.parse_args(argv)
+    res = run_deep_audit(config_path=args.config)
     print(json.dumps(res, indent=2))
-    print("\n⭐ Support Open-Science Oncology: Star this repo on GitHub -> https://github.com/Lukecele/spatial-continuum-oncology", file=sys.stderr)
 
 if __name__ == "__main__":
     main()

@@ -261,3 +261,17 @@ class TestAnnDataAdapter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAnnDataAdapterZeroDepContract(unittest.TestCase):
+    """Zero-dependency contract tests exercising adapter inputs and CRI feature schema in bare CI."""
+
+    def test_cri_records_and_bessel_metadata_contract(self):
+        rec_lep = calculate_cri(pattern="Lepidic", tp53="wt", rb1="wt", stroma="loose")
+        rec_sol = calculate_cri(pattern="Solid", tp53="mut", rb1="mut", stroma="dense")
+        self.assertGreater(rec_sol["CRI"], rec_lep["CRI"])
+        self.assertIn("rcrit_effective_penetration_um", BESSEL_TRANSPORT_METRICS)
+        self.assertGreater(BESSEL_TRANSPORT_METRICS["rcrit_effective_penetration_um"], 0.0)
+        self.assertTrue(callable(to_anndata))
+        self.assertTrue(callable(annotate_anndata))
+        self.assertTrue(callable(from_anndata))

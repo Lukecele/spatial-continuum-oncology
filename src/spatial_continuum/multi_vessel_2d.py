@@ -16,8 +16,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from .config import load_config
 from .pinn_surrogate import SanctuaryPINNSurrogate, exact_radial_drug_profile
 
 
@@ -134,6 +135,28 @@ def solve_2d_multivessel_sanctuary(
     )
 
 
+def solve_2d_multivessel_sanctuary_from_config(
+    vessels_um: Sequence[Tuple[float, float, float]],
+    config_path: Optional[str] = None,
+    config: Optional[Dict[str, Any]] = None,
+    domain_um: float = 400.0,
+) -> MultiVessel2DResult:
+    """Run `solve_2d_multivessel_sanctuary` parameterized from a YAML config file or dict."""
+    cfg = config if config is not None else load_config(config_path)
+    bio = cfg.get("biophysics", {}) if isinstance(cfg, dict) else {}
+    mv = cfg.get("multi_vessel_2d", {}) if isinstance(cfg, dict) else {}
+    return solve_2d_multivessel_sanctuary(
+        vessels_um=vessels_um,
+        domain_um=domain_um,
+        grid_size=int(mv.get("grid_size", 41)),
+        lam_um=float(bio.get("lambda_um", 120.0)),
+        ic50_threshold=float(bio.get("theta_ic50", 0.35)),
+        omega=float(mv.get("sor_omega", 1.65)),
+        max_iter=int(mv.get("max_iters", 600)),
+        tol=float(mv.get("tol", 1e-5)),
+    )
+
+
 class SanctuaryPINNEnsemble:
     """Deep Ensemble of K Physics-Informed Neural Surrogates for epistemic uncertainty quantification."""
 
@@ -144,11 +167,27 @@ class SanctuaryPINNEnsemble:
             for m in range(self.n_members)
         ]
 
-    def fit(self, epochs: int = 240, lr: float = 0.08) -> Dict[str, Any]:
+    @classmethod
+    def from_config(
+        cls,
+        config_path: Optional[str] = None,
+        config: Optional[Dict[str, Any]] = None,
+        hidden_dim: int = 10,
+    ) -> "SanctuaryPINNEnsemble":
+        """Instantiate an ensemble using `multi_vessel_2d.ensemble_size` and `seed` from config."""
+        cfg = config if config is not None else load_config(config_path)
+        mv = cfg.get("multi_vessel_2d", {}) if isinstance(cfg, dict) else {}
+        return cls(
+            n_members=int(mv.get("ensemble_size", 5)),
+            hidden_dim=hidden_dim,
+            base_seed=int(mv.get("seed", 42)),
+        )
+
+    def fit(self, epochs: int = 240, lr: float = 0.08, pde_weight: float = 5e6) -> Dict[str, Any]:
         val_maes: List[float] = []
         pde_res: List[float] = []
         for idx, member in enumerate(self.members):
-            summ = member.fit(epochs=epochs, lr=lr)
+            summ = member.fit(epochs=epochs, lr=lr, pde_weight=pde_weight)
             val_maes.append(summ.val_mae)
             pde_res.append(summ.mean_pde_residual)
         return {
