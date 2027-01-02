@@ -18,6 +18,13 @@ from .anndata_adapter import (
     BESSEL_TRANSPORT_METRICS,
     SCIENTIFIC_ANCHORS,
 )
+from .pinn_surrogate import (
+    PINNTrainingSummary,
+    SanctuaryPINNSurrogate,
+    bessel_k0,
+    exact_radial_drug_profile,
+    infer_penetration_length_mle,
+)
 
 __all__ = [
     "calculate_cri",
