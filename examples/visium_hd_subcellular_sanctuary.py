@@ -33,7 +33,7 @@ print("=" * 80)
 # -----------------------------------------------------------------------------
 # 1. Load Real Spatial Data
 # -----------------------------------------------------------------------------
-CACHE_NPZ = "/home/luca/Scrivania/Archivio_Studi_Oncologia/spatial-architecture-osimertinib/data/cache/clinical_pan_cancer_cache.npz"
+CACHE_NPZ = "../spatial-architecture-osimertinib/data/cache/clinical_pan_cancer_cache.npz"
 LOCAL_JSON = os.path.join(ROOT_DIR, "visium_data.json")
 
 if os.path.exists(CACHE_NPZ):

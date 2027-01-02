@@ -239,7 +239,7 @@ async function runTests() {
   console.log('\n--- CAPTURING POST-CESSATION CLINICAL SNAPSHOT ---');
   const screenshotData = await client.send('Page.captureScreenshot', { format: 'png' });
   const fs = require('fs');
-  fs.writeFileSync('/home/luca/Scrivania/TUMOR_DIGITAL_TWIN/screenshot_day1500.png', Buffer.from(screenshotData.data, 'base64'));
+  fs.writeFileSync('./artifacts/screenshot_day1500.png', Buffer.from(screenshotData.data, 'base64'));
   fs.writeFileSync('/home/luca/.gemini/antigravity-cli/brain/266ed2e2-762b-4d6e-b0fa-f25c95a35512/screenshot_day1500.png', Buffer.from(screenshotData.data, 'base64'));
   console.log('✓ Saved screenshot_day1500.png');
 

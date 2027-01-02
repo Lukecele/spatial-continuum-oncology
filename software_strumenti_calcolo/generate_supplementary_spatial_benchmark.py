@@ -32,7 +32,7 @@ plt.rcParams['axes.labelsize'] = 10.5
 plt.rcParams['axes.titlesize'] = 11.5
 plt.rcParams['legend.fontsize'] = 8.5
 
-OUT_DIR = "/home/luca/Scrivania/STUDIO_CONTINUUM_ONCOLOGIA_CELEBRANO/figure_scientifiche"
+OUT_DIR = "./figure_scientifiche"
 os.makedirs(OUT_DIR, exist_ok=True)
 
 PNG_PATH = os.path.join(OUT_DIR, "Supplementary_Figure1_VisiumHD_Spatial_Validation.png")
@@ -41,7 +41,7 @@ PDF_PATH = os.path.join(OUT_DIR, "Supplementary_Figure1_VisiumHD_Spatial_Validat
 # -----------------------------------------------------------------------------
 # Data Loading: Real 10x Visium NSCLC & GSE301973 Patient Cohort
 # -----------------------------------------------------------------------------
-DATA_NPZ = "/home/luca/Scrivania/Archivio_Studi_Oncologia/spatial-architecture-osimertinib/data/cache/clinical_pan_cancer_cache.npz"
+DATA_NPZ = "../spatial-architecture-osimertinib/data/cache/clinical_pan_cancer_cache.npz"
 npz_data = np.load(DATA_NPZ)
 lung_coords = npz_data['lung_coords']
 epcam = npz_data['lung_gene_EPCAM']

@@ -1,0 +1,2 @@
+# Zero runtime third-party dependencies for core solver (stdlib only)
+pytest==8.3.5

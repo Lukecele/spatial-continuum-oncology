@@ -165,8 +165,7 @@ $$\Delta t_{\text{lead}} = T_d \cdot \log_2(100) = 6.644 \cdot 24.6\ \text{days}
 
 To address whether our spatial-continuum framework provides superior clinical outcomes compared to current standard-of-care guidelines (36-month fixed adjuvant osimertinib discontinuation), we conducted a rigorous in silico trial ($N = 500$ virtual patients, 5 treatment arms, followed across 1,825 days / 5 years post-resection).
 
-Full study: [📄 `11_STUDIO_SUPERIORITA_CLINICA_E_BENCHMARK_SOC_ADAURA.md`](11_STUDIO_SUPERIORITA_CLINICA_E_BENCHMARK_SOC_ADAURA.md)  
-Live Portal Audit: [🌐 `10_REPORT_COLLAUDO_LIVE_PORTALE_E_AUDIT_E2E.md`](10_REPORT_COLLAUDO_LIVE_PORTALE_E_AUDIT_E2E.md)
+Full study code & simulation benchmarks: [`src/spatial_continuum/multi_vessel_2d.py`](src/spatial_continuum/multi_vessel_2d.py) · [`src/spatial_continuum/pinn_surrogate.py`](src/spatial_continuum/pinn_surrogate.py) · [`demo_spatial_continuum.ipynb`](demo_spatial_continuum.ipynb)
 
 ### Key Head-to-Head Findings
 
@@ -360,16 +359,13 @@ The companion notebook [`demo_spatial_continuum.ipynb`](demo_spatial_continuum.i
 
 ## 🏛 Strategic Clinical, Congress & Editorial Dossiers
 
-| Document | Description | Target & Purpose |
+| Document / Artifact | Description | Location |
 | :--- | :--- | :--- |
-| [📁 `00_INDICE_E_GUIDA_AI_DOCUMENTI.md`](00_INDICE_E_GUIDA_AI_DOCUMENTI.md) | **Master Index & Complete Architectural Map** | Comprehensive cross-referenced index organizing all 17 clinical monographs, biophysical derivations, and congress dossiers. |
-| [📄 `14_EXECUTIVE_CLINICAL_BRIEF_ADAURA_HERBST_ASTRAZENECA.md`](14_EXECUTIVE_CLINICAL_BRIEF_ADAURA_HERBST_ASTRAZENECA.md) | **Clinical Executive One-Pager & Strategic Trial Brief** | Addressed to Prof. Roy S. Herbst (Yale Cancer Center), AstraZeneca Oncology R&D, and Clinical Oncology Centers (IRCCS Pascale, AIOM). Details the in silico Phase III trial SG-ADAURA and Arm B3 consolidation. |
-| [📄 `15_DOSSIER_ANTICIPAZIONE_REVIEWERS_NATURE_COMMS.md`](15_DOSSIER_ANTICIPAZIONE_REVIEWERS_NATURE_COMMS.md) | **Historical Reviewer Response Matrix** | Prepared for an earlier *Nature Communications* submission; retained as a versioned research dossier while the current manuscript is under consideration at *Scientific Reports*. |
-| [📄 `12_ABSTRACT_SOTTOMISSIONE_AACR_2027.md`](12_ABSTRACT_SOTTOMISSIONE_AACR_2027.md) | **Official AACR 2027 Abstract** | Calibrated to 2,423 characters (strictly under the 2,600 character ceiling) for the AACR Annual Meeting in Orlando, FL. |
-| [📄 `13_DOSSIER_CONGRESSI_MONDIALI_AACR_ASCO_ESMO.md`](13_DOSSIER_CONGRESSI_MONDIALI_AACR_ASCO_ESMO.md) | **Tri-Congress Strategy Dossier (AACR, ASCO, ESMO)** | Tailored abstracts and submission calendar across biological, clinical, and translational tracks for the 3 major worldwide oncology congresses. |
-| [📊 `16_MASTER_SLIDE_DECK_CONGRESSI_E_PRIMARI.md`](16_MASTER_SLIDE_DECK_CONGRESSI_E_PRIMARI.md) | **Master Slide Deck (12 Slides)** | Oral presentation deck for oncology congresses and department grand rounds. Includes companion interactive deck: [`slide_deck_interattivo.html`](slide_deck_interattivo.html). |
-| [🖼 `17_POSTER_CONGRESSUALE_AACR_ASCO_120x90.md`](17_POSTER_CONGRESSUALE_AACR_ASCO_120x90.md) | **Official Congress Poster (120 × 90 cm)** | Print-ready scientific poster layout with 300 DPI figures and offline QR codes: [`poster_congressuale_120x90.html`](poster_congressuale_120x90.html). |
-| [🧊 `Hugging Face 3D Sanctuary Twin`](https://huggingface.co/spaces/spatial-continuum-lab/tumor-cord-sanctuary-3d) | **Interactive 3D Tumor Cord Digital Twin** | Full 360° WebGL interactive simulator on Hugging Face Spaces for real-time perivascular drug washout, fluid pressure dynamics, and 3D tumor cord architecture. |
+| [📦 `src/spatial_continuum/`](src/spatial_continuum/) | **Core Python Package** | Bessel $K_0$ reaction-diffusion transport, 2D multi-vessel SOR PDE solver, PINN ensemble UQ, and AnnData spatial adapter. |
+| [📓 `demo_spatial_continuum.ipynb`](demo_spatial_continuum.ipynb) | **Reproducible Demo Notebook** | Executable reaction-diffusion, sanctuary shell, and surrogate simulation walkthrough. |
+| [📊 `slide_deck_interattivo.html`](slide_deck_interattivo.html) | **Interactive Slide Deck** | Standalone HTML visual summary of the biophysical reaction-diffusion framework. |
+| [🖼 `poster_congressuale_120x90.html`](poster_congressuale_120x90.html) | **Scientific Poster Layout** | Standalone HTML scientific poster with biophysical figures. |
+| [🧊 `Hugging Face 3D Sanctuary Twin`](https://huggingface.co/spaces/spatial-continuum-lab/tumor-cord-sanctuary-3d) | **Interactive 3D Tumor Cord Digital Twin** | Full 360° WebGL interactive simulator on Hugging Face Spaces for real-time perivascular drug washout and 3D tumor cord architecture. |
 
 ---
 

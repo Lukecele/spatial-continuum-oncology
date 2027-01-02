@@ -84,7 +84,7 @@ class CDPClient {
 async function run() {
   console.log('=== STARTING TEST & CONTRO-TEST SU GRAND UNIFIED PORTAL (5 MODULI) ===');
   const port = 9333;
-  const htmlPath = path.resolve('/home/luca/Scrivania/STUDIO_CONTINUUM_ONCOLOGIA_CELEBRANO/index.html');
+  const htmlPath = path.resolve('./index.html');
 
   // Spawn Headless Chrome
   const chrome = spawn('google-chrome', [
@@ -175,7 +175,7 @@ async function run() {
 
     // 5. Capture visual snapshot of Module 2
     const shotResult = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    const shotPath = '/home/luca/Scrivania/STUDIO_CONTINUUM_ONCOLOGIA_CELEBRANO/figure_scientifiche/test_module2_visium_render.png';
+    const shotPath = './figure_scientifiche/test_module2_visium_render.png';
     fs.writeFileSync(shotPath, Buffer.from(shotResult.data, 'base64'));
     console.log('✓ Visual render snapshot of Module 2 saved to:', shotPath);
 

@@ -8,13 +8,13 @@
 #                    Zenodo DOI: 10.5281/zenodo.23754999
 # ==============================================================================
 
-source("/home/luca/Scrivania/STUDIO_CONTINUUM_ONCOLOGIA_CELEBRANO/R/spatial_continuum.R")
+source("./R/spatial_continuum.R")
 
 cat("================================================================\n")
 cat("🧬 R / BIOCONDUCTOR VISIUM HD SUBCELLULAR SANCTUARY BENCHMARK\n")
 cat("================================================================\n")
 
-root_dir <- "/home/luca/Scrivania/STUDIO_CONTINUUM_ONCOLOGIA_CELEBRANO"
+root_dir <- "."
 json_path <- file.path(root_dir, "visium_data.json")
 out_png <- file.path(root_dir, "figure_scientifiche", "R_VisiumHD_Bessel_Sanctuary_Benchmark.png")
 

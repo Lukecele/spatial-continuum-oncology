@@ -1,0 +1,14 @@
+# Default reproducible run configuration for spatial-continuum-oncology
+biophysics:
+  lambda_um: 627.6
+  r_vessel_um: 10.0
+  r_ox_um: 200.0
+  theta_ic50: 0.352
+
+multi_vessel_2d:
+  grid_size: 25
+  sor_omega: 1.5
+  max_iters: 400
+  tol: 1.0e-5
+  ensemble_size: 5
+  seed: 42

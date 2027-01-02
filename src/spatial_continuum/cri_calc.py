@@ -326,7 +326,7 @@ def print_single_report(res: Dict[str, object], args: argparse.Namespace) -> Non
     print("  Downstream survival modeling (e.g. Kaplan-Meier / Cox) should be")
     print("  performed on cohort datasets using Galaxy survival packages.")
     print("------------------------------------------------------------------------")
-    print("  ⭐ If this biophysical solver supports your research, star on GitHub:")
+    print("  Repository: https://github.com/Lukecele/spatial-continuum-oncology")
     print("  👉 https://github.com/Lukecele/spatial-continuum-oncology")
     print("========================================================================")
 

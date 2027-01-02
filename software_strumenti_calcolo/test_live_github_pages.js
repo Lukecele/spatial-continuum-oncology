@@ -482,7 +482,7 @@ async function run() {
       await cdp.evaluate(`switchMainModule('${item.id}')`);
       await wait(700);
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-      const outPath = `/home/luca/Scrivania/STUDIO_CONTINUUM_ONCOLOGIA_CELEBRANO/figure_scientifiche/${item.name}`;
+      const outPath = `./figure_scientifiche/${item.name}`;
       fs.writeFileSync(outPath, Buffer.from(shot.data, 'base64'));
       console.log(`   ✓ Captured [Module ${item.id}]: ${outPath}`);
     }

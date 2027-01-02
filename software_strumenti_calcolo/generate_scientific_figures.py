@@ -25,7 +25,7 @@ plt.rcParams['axes.labelsize'] = 11
 plt.rcParams['axes.titlesize'] = 12
 plt.rcParams['legend.fontsize'] = 9
 
-out_dir = "/home/luca/Scrivania/STUDIO_CONTINUUM_ONCOLOGIA_CELEBRANO/figure_scientifiche"
+out_dir = "./figure_scientifiche"
 os.makedirs(out_dir, exist_ok=True)
 
 # -------------------------------------------------------------------------
