@@ -3,7 +3,7 @@
 # 🔬 The Spatial-Genomic Oncology Continuum
 ### Resolving the Post-ADAURA Cessation Paradox with First-Principles Biophysics
 
-**An open-source reaction-diffusion transport solver, 60 FPS tumor digital twin, and biophysical cohort stratification engine (`cri-calc`) for targeted lung oncology.**
+**An open-source reaction-diffusion transport solver (1D Bessel $K_0$ + 2D multi-vessel SOR PDE), zero-dependency Physics-Informed Neural Surrogate & Deep Ensemble UQ (`pinn_surrogate.py`, `multi_vessel_2d.py`), 60 FPS tumor digital twin, and biophysical cohort stratification engine (`cri-calc`) for targeted lung oncology.**
 
 > 🏰 **Live Interactive 3D Lab & Flagship Research Hub:** [**Explore Luca's Cave ↗**](https://lucacelebrano.me/)
 

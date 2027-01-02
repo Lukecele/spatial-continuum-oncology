@@ -25,6 +25,11 @@ from .pinn_surrogate import (
     exact_radial_drug_profile,
     infer_penetration_length_mle,
 )
+from .multi_vessel_2d import (
+    MultiVessel2DResult,
+    SanctuaryPINNEnsemble,
+    solve_2d_multivessel_sanctuary,
+)
 
 __all__ = [
     "calculate_cri",
@@ -36,5 +41,13 @@ __all__ = [
     "compute_spatial_bessel_sanctuary",
     "BESSEL_TRANSPORT_METRICS",
     "SCIENTIFIC_ANCHORS",
+    "MultiVessel2DResult",
+    "PINNTrainingSummary",
+    "SanctuaryPINNEnsemble",
+    "SanctuaryPINNSurrogate",
+    "bessel_k0",
+    "exact_radial_drug_profile",
+    "infer_penetration_length_mle",
+    "solve_2d_multivessel_sanctuary",
     "__version__",
 ]
